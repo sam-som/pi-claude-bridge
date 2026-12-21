@@ -28,10 +28,15 @@ const GATED_MODELS: Record<string, { from: string; name: string }> = {
 	"claude-mythos-5-1": { from: "claude-fable-5-1", name: "Claude Mythos 5.1" },
 };
 
+const PRE_CATALOG_MODELS: Record<string, { from: string; name: string }> = {
+	"claude-opus-5-6": { from: "claude-opus-5-5", name: "Claude Opus 5.6" },
+	"claude-sonnet-5-6": { from: "claude-sonnet-5-5", name: "Claude Sonnet 5.6" },
+};
+
 function withGatedModels<T extends { id: string; [key: string]: any }>(piAiModels: T[]): T[] {
 	const listed = new Set(piAiModels.map((m) => m.id));
 	const added: T[] = [];
-	for (const [id, { from, name }] of Object.entries(GATED_MODELS)) {
+	for (const [id, { from, name }] of Object.entries({ ...GATED_MODELS, ...PRE_CATALOG_MODELS })) {
 		const sibling = piAiModels.find((m) => m.id === from);
 		if (listed.has(id) || !sibling) continue;
 		added.push({ ...sibling, id, name });
@@ -123,6 +128,8 @@ const PLAN_GATED_ONE_M: Record<string, (settings: LongContextSettings) => boolea
 	"claude-opus-4-6": (settings) => settings.plan === "max" || settings.longContextExtraUsage,
 	// [1m] measured 1M with extra usage only.
 	"claude-sonnet-4-6": (settings) => settings.longContextExtraUsage,
+	"claude-opus-5-6": (settings) => settings.plan === "max" || settings.longContextExtraUsage,
+	"claude-sonnet-5-6": (settings) => settings.plan === "max" || settings.longContextExtraUsage,
 };
 
 export function resolveClaudeCodeRuntimeModel(
