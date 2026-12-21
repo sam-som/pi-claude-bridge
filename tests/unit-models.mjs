@@ -68,7 +68,7 @@ describe("MODELS projection", () => {
 	it("adds access-gated Mythos models cloned from their Fable siblings", () => {
 		const fable = (id) => mockPiAiModel(id, { contextWindow: 1000000, maxTokens: 128000, thinkingLevelMap: { xhigh: "xhigh", max: "max" } });
 		const models = buildModels([fable("claude-fable-5-1"), fable("claude-fable-5-2"), oneM("claude-opus-5-5")]);
-		assert.deepEqual(models.map((m) => m.id), ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-mythos-5-2", "claude-mythos-5-1"]);
+		assert.deepEqual(models.map((m) => m.id), ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-mythos-5-2", "claude-mythos-5-1"]);
 		const m52 = find(models, "claude-mythos-5-2");
 		assert.equal(m52.name, "Claude Mythos 5.2");
 		assert.equal(m52.contextWindow, 1000000);
@@ -85,6 +85,36 @@ describe("MODELS projection", () => {
 		const models = buildModels([oneM("claude-fable-5-2"), own]);
 		assert.equal(models.filter((m) => m.id === "claude-mythos-5-2").length, 1);
 		assert.equal(find(models, "claude-mythos-5-2").name, "pi-ai Mythos");
+	});
+
+	it("adds Opus 5.6 and Sonnet 5.6 cloned from their 5.5 siblings", () => {
+		const sibling = (id) => mockPiAiModel(id, { contextWindow: 1000000, maxTokens: 128000, thinkingLevelMap: { xhigh: "xhigh", max: "max" } });
+		const models = buildModels([sibling("claude-sonnet-5-5"), sibling("claude-opus-5-5")]);
+		assert.deepEqual(models.map((m) => m.id), ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5"]);
+		for (const [id, name] of [["claude-opus-5-6", "Claude Opus 5.6"], ["claude-sonnet-5-6", "Claude Sonnet 5.6"]]) {
+			const m = find(models, id);
+			assert.equal(m.name, name);
+			assert.equal(m.contextWindow, 1000000);
+			assert.equal(m.maxTokens, 128000);
+			assert.deepEqual(m.thinkingLevelMap, { xhigh: "xhigh", max: "max" });
+			assert.deepEqual(m.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+			assert.equal(m.baseUrl, undefined);
+		}
+	});
+
+	it("skips a 5.6 model whose sibling is missing, and defers to pi-ai's own entry", () => {
+		assert.equal(find(buildModels([oneM("claude-opus-5-5")]), "claude-sonnet-5-6"), undefined);
+		const own = mockPiAiModel("claude-opus-5-6", { name: "pi-ai Opus 5.6", contextWindow: 1000000 });
+		const models = buildModels([oneM("claude-opus-5-5"), own]);
+		assert.equal(models.filter((m) => m.id === "claude-opus-5-6").length, 1);
+		assert.equal(find(models, "claude-opus-5-6").name, "pi-ai Opus 5.6");
+	});
+
+	it("real pi-ai catalog gains Opus 5.6 and Sonnet 5.6", () => {
+		const models = buildModels(getModels("anthropic"));
+		for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+			assert.ok(find(models, id), `${id} present`);
+		}
 	});
 
 	it("real pi-ai catalog gains Mythos at 1M", () => {
@@ -122,6 +152,16 @@ describe("Claude Code runtime policy", () => {
 		assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM("claude-opus-4-6"), PRO), { cliModelId: "claude-opus-4-6", contextWindow: 200000 });
 		assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM("claude-opus-4-6"), MAX), { cliModelId: "claude-opus-4-6[1m]", contextWindow: 1000000 });
 		assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM("claude-opus-4-6"), EXTRA), { cliModelId: "claude-opus-4-6[1m]", contextWindow: 1000000 });
+	});
+
+	it("opus-5-6 and sonnet-5-6 1M require Max or extra usage", () => {
+		for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM(id), PRO), { cliModelId: id, contextWindow: 200000 });
+			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM(id), MAX), { cliModelId: `${id}[1m]`, contextWindow: 1000000 });
+			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM(id), EXTRA), { cliModelId: `${id}[1m]`, contextWindow: 1000000 });
+			assert.equal(extraUsageByChoice({ id }, EXTRA), true);
+			assert.equal(extraUsageByChoice({ id }, { ...MAX, longContextExtraUsage: true }), false);
+		}
 	});
 
 	it("measured exception: sonnet-4-6 1M requires extra usage", () => {
@@ -189,5 +229,15 @@ describe("applyLongContext", () => {
 
 		const extra = applyLongContext(models, EXTRA);
 		assert.equal(find(extra, "claude-sonnet-4-6").name, "Claude Sonnet 4.6 1M");
+	});
+
+	it("registers opus-5-6 and sonnet-5-6 at 1M only on Max or extra usage", () => {
+		for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+			assert.equal(find(applyLongContext(models, PRO), id).contextWindow, 200000);
+			assert.equal(find(applyLongContext(models, MAX), id).contextWindow, 1000000);
+			assert.equal(find(applyLongContext(models, EXTRA), id).contextWindow, 1000000);
+		}
+		assert.equal(find(applyLongContext(models, PRO), "claude-opus-5-6").name, "Claude Opus 5.6");
+		assert.equal(find(applyLongContext(models, MAX), "claude-opus-5-6").name, "Claude Opus 5.6 1M");
 	});
 });
